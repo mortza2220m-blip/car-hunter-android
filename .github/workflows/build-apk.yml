@@ -1,4 +1,4 @@
-name: Build Car Hunter APK
+name: Car Hunter APK
 
 on:
   workflow_dispatch:
@@ -18,13 +18,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y openjdk-17-jdk wget unzip
-
           export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
           export PATH="$JAVA_HOME/bin:$PATH"
-
           echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
           echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
-
           java -version
           javac -version
 
@@ -32,25 +29,16 @@ jobs:
         run: |
           export ANDROID_HOME="$RUNNER_TEMP/android-sdk"
           mkdir -p "$ANDROID_HOME/cmdline-tools"
-
           wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-
-          unzip -q commandlinetools-linux-11076708_latest.zip \
-            -d "$ANDROID_HOME/cmdline-tools"
-
-          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" \
-             "$ANDROID_HOME/cmdline-tools/latest"
-
+          unzip -q commandlinetools-linux-11076708_latest.zip -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-
           set +o pipefail
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            --sdk_root="$ANDROID_HOME" --licenses
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses
           set -o pipefail
-
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             --sdk_root="$ANDROID_HOME" \
             "platform-tools" \
@@ -59,14 +47,50 @@ jobs:
 
       - name: Download project
         run: |
-          git clone --depth 1 \
-            "https://github.com/${GITHUB_REPOSITORY}.git" project
-
+          git clone --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" project
           test -f project/CarHunter_1_2_1_GalleryFix_GitHubBuild.zip
+          unzip -o project/CarHunter_1_2_1_GalleryFix_GitHubBuild.zip -d project -x '.github/*'
 
-          unzip -o \
-            project/CarHunter_1_2_1_GalleryFix_GitHubBuild.zip \
-            -d project -x '.github/*'
+      - name: Patch MainActivity.java (fix FileChooserParams)
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          p = Path("project/app/src/main/java/ir/shkarcheh/market/MainActivity.java")
+          if not p.exists():
+              raise SystemExit(f"File not found: {p}")
+
+          src = p.read_text(encoding="utf-8")
+          orig = src
+
+          IMPORT = "import android.webkit.WebChromeClient;"
+          if IMPORT not in src:
+              src = re.sub(
+                  r'(^package\s+[^\n]+;\s*\n)',
+                  r'\1\n' + IMPORT + '\n',
+                  src,
+                  count=1,
+                  flags=re.MULTILINE,
+              )
+
+          src = re.sub(
+              r'(?<![\w.])FileChooserParams\b',
+              'WebChromeClient.FileChooserParams',
+              src,
+          )
+
+          if src == orig:
+              print("No changes needed — file already patched.")
+          else:
+              p.write_text(src, encoding="utf-8")
+              print("Patched:", p)
+
+          print("--- lines containing FileChooserParams ---")
+          for i, line in enumerate(src.splitlines(), 1):
+              if "FileChooserParams" in line:
+                  print(f"{i}: {line}")
+          PY
 
       - name: Install Gradle
         run: |
@@ -88,8 +112,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "apk-${GITHUB_RUN_NUMBER}" \
+          TAG="apk-${GITHUB_RUN_NUMBER}"
+          gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" \
             project/app/build/outputs/apk/debug/app-debug.apk \
             --repo "$GITHUB_REPOSITORY" \
             --title "Car Hunter Android APK" \
-            --notes "Car Hunter version 1.2.1"
+            --notes "Car Hunter version 1.2.1 (run #${GITHUB_RUN_NUMBER})"
