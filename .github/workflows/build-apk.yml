@@ -14,20 +14,28 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Install Java and tools
+      - name: Install Java 17
         run: |
           sudo apt-get update
           sudo apt-get install -y openjdk-17-jdk wget unzip
+
+          export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+          export PATH="$JAVA_HOME/bin:$PATH"
+
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+
           java -version
+          javac -version
 
       - name: Install Android SDK
         run: |
           export ANDROID_HOME="$RUNNER_TEMP/android-sdk"
           mkdir -p "$ANDROID_HOME/cmdline-tools"
 
-          wget -q https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip
+          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
 
-          unzip -q commandlinetools-linux-15859902_latest.zip \
+          unzip -q commandlinetools-linux-11076708_latest.zip \
             -d "$ANDROID_HOME/cmdline-tools"
 
           mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" \
@@ -38,8 +46,10 @@ jobs:
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
 
+          set +o pipefail
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             --sdk_root="$ANDROID_HOME" --licenses
+          set -o pipefail
 
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             --sdk_root="$ANDROID_HOME" \
@@ -52,6 +62,8 @@ jobs:
           git clone --depth 1 \
             "https://github.com/${GITHUB_REPOSITORY}.git" project
 
+          test -f project/CarHunter_1_2_1_GalleryFix_GitHubBuild.zip
+
           unzip -o \
             project/CarHunter_1_2_1_GalleryFix_GitHubBuild.zip \
             -d project -x '.github/*'
@@ -60,11 +72,12 @@ jobs:
         run: |
           wget -q https://services.gradle.org/distributions/gradle-8.9-bin.zip
           unzip -q gradle-8.9-bin.zip
+          ./gradle-8.9/bin/gradle --version
 
       - name: Build APK
         run: |
           cd project
-          ../gradle-8.9/bin/gradle --no-daemon assembleDebug
+          ../gradle-8.9/bin/gradle --no-daemon --stacktrace assembleDebug
 
       - name: Verify APK
         run: |
