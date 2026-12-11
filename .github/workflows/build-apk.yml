@@ -3,7 +3,8 @@ name: Build Car Hunter APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
 
 permissions:
   contents: write
@@ -12,44 +13,53 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
     steps:
-      - name: Prepare tools
+      - name: Prepare Android SDK
         run: |
-          sudo apt-get update
-          sudo apt-get install -y openjdk-17-jdk unzip wget
-          java -version
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+
+          if [ ! -f "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            echo "Android SDK manager not found"
+            find /usr/local/lib -name sdkmanager
+            exit 1
+          fi
+
+          yes | sdkmanager --licenses
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Download project
         run: |
-          git clone https://github.com/${GITHUB_REPOSITORY}.git project
-          cd project
-          git checkout $GITHUB_SHA
-          unzip -o CarHunter_1_2_1_GalleryFix_GitHubBuild.zip -d source
+          git clone --depth 1 https://github.com/${GITHUB_REPOSITORY}.git project
 
-      - name: Setup Android SDK
-        run: |
-          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> $GITHUB_ENV
-          echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> $GITHUB_ENV
-          echo "/usr/local/lib/android/sdk/cmdline-tools/latest/bin" >> $GITHUB_PATH
-          echo "/usr/local/lib/android/sdk/platform-tools" >> $GITHUB_PATH
+          unzip -o project/CarHunter_1_2_1_GalleryFix_GitHubBuild.zip \
+            -d project -x '.github/*'
 
-      - name: Install SDK packages
+      - name: Prepare Gradle
         run: |
-          yes | sdkmanager --licenses
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          wget -q https://services.gradle.org/distributions/gradle-8.9-bin.zip
+          unzip -q gradle-8.9-bin.zip
 
       - name: Build APK
         run: |
-          cd project/source
-          wget -q https://services.gradle.org/distributions/gradle-8.9-bin.zip
-          unzip -q gradle-8.9-bin.zip
-          ./gradle-8.9/bin/gradle assembleDebug
+          cd project
+          ../gradle-8.9/bin/gradle --no-daemon assembleDebug
+
+      - name: Verify APK
+        run: |
+          test -f project/app/build/outputs/apk/debug/app-debug.apk
+          ls -lh project/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Publish APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "build-${GITHUB_RUN_NUMBER}" \
-            project/source/app/build/outputs/apk/debug/app-debug.apk \
-            --title "Car Hunter APK" \
-            --notes "Android build"
+          gh release create "apk-${GITHUB_RUN_NUMBER}" \
+            project/app/build/outputs/apk/debug/app-debug.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Car Hunter Android APK" \
+            --notes "Build of Car Hunter version 1.2.1"
