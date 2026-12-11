@@ -6,38 +6,50 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Prepare tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openjdk-17-jdk unzip wget
+          java -version
 
-      - name: Extract project ZIP
-        run: unzip -o CarHunter_1_2_1_GalleryFix_GitHubBuild.zip -d .
+      - name: Download project
+        run: |
+          git clone https://github.com/${GITHUB_REPOSITORY}.git project
+          cd project
+          git checkout $GITHUB_SHA
+          unzip -o CarHunter_1_2_1_GalleryFix_GitHubBuild.zip -d source
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+      - name: Setup Android SDK
+        run: |
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> $GITHUB_ENV
+          echo "/usr/local/lib/android/sdk/cmdline-tools/latest/bin" >> $GITHUB_PATH
+          echo "/usr/local/lib/android/sdk/platform-tools" >> $GITHUB_PATH
 
-      - uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK
+      - name: Install SDK packages
         run: |
           yes | sdkmanager --licenses
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
       - name: Build APK
-        run: gradle --no-daemon assembleDebug
+        run: |
+          cd project/source
+          wget -q https://services.gradle.org/distributions/gradle-8.9-bin.zip
+          unzip -q gradle-8.9-bin.zip
+          ./gradle-8.9/bin/gradle assembleDebug
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Car-Hunter-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${GITHUB_RUN_NUMBER}" \
+            project/source/app/build/outputs/apk/debug/app-debug.apk \
+            --title "Car Hunter APK" \
+            --notes "Android build"
